@@ -21,7 +21,7 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
 
     // A unique database file per factory instance keeps parallel test classes isolated.
     private readonly string _databasePath =
-        Path.Combine(Path.GetTempPath(), $"todoapp-it-{Guid.NewGuid():N}.db");
+        Path.Join(Path.GetTempPath(), $"todoapp-it-{Guid.NewGuid():N}.db");
 
     public CustomWebApplicationFactory()
     {
@@ -75,9 +75,10 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
             {
                 File.Delete(_databasePath);
             }
-            catch
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // Best effort — the temp file is harmless if it lingers.
+                // File.Delete throws these while another handle, such as a virus scanner, holds the
+                // file. A leftover temp file is harmless and must not fail a test that passed.
             }
         }
     }
