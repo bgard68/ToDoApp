@@ -112,6 +112,8 @@ ships with an empty `Jwt:Key` on purpose.
 | DB connection | `ConnectionStrings__DefaultConnection` | default `Data Source=todoapp.db` |
 | Allowed CORS origins | `Cors__AllowedOrigins__0`, `__1`, … | the SPA's origin(s) |
 | Google client ID | `Authentication__Google__ClientId` | public value; blank disables Google |
+| Client address behind a proxy | `RateLimiting__TrustForwardedFor` | default `false`; set `true` behind a reverse proxy that appends to `X-Forwarded-For`, or all callers share one rate limit |
+| Password attempts | `RateLimiting__Password__PermitLimit`, `RateLimiting__Password__WindowSeconds` | default 60 per client per 3600 s |
 | Environment | `ASPNETCORE_ENVIRONMENT` | `Production` in prod |
 | Listen URL | `ASPNETCORE_URLS` | e.g. `http://+:8080` |
 

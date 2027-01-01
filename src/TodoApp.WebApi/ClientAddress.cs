@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 
 namespace TodoApp.WebApi;
 
@@ -17,7 +18,37 @@ public static class ClientAddress
     public const string Unknown = "unknown";
 
     /// <summary>
-    /// Resolves the partition key for <paramref name="http"/>.
+    /// The key every limit counts <paramref name="http"/> under: the caller's address, or for IPv6
+    /// its /64 network. A single IPv6 subscriber is given at least a /64, so counting by full
+    /// address would hand one caller 2^64 separate budgets.
+    /// </summary>
+    public static string PartitionKey(HttpContext http, bool trustForwardedFor)
+    {
+        var caller = Resolve(http, trustForwardedFor);
+        if (!IPAddress.TryParse(caller, out var address))
+        {
+            return caller;
+        }
+
+        // "::ffff:203.0.113.7" is an IPv4 caller seen through a dual-stack socket. Counted by /64,
+        // every such caller in the world would share one key.
+        if (address.IsIPv4MappedToIPv6)
+        {
+            return address.MapToIPv4().ToString();
+        }
+
+        if (address.AddressFamily != AddressFamily.InterNetworkV6)
+        {
+            return caller;
+        }
+
+        var bytes = address.GetAddressBytes();
+        bytes.AsSpan(8).Clear();
+        return $"{new IPAddress(bytes)}/64";
+    }
+
+    /// <summary>
+    /// Resolves the address <paramref name="http"/> came from.
     ///
     /// <c>X-Forwarded-For</c> is only read when <paramref name="trustForwardedFor"/> says a proxy we
     /// control is in front, and only its <b>last</b> entry is believed. A proxy appends the address

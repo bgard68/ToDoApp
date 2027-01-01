@@ -182,16 +182,21 @@ user's `userId`.
 
 ## Rate limiting
 
-`AddRateLimiter` in `Program.cs`, fixed windows partitioned per client IP, `QueueLimit = 0`.
+`AddRateLimiter` in `Program.cs`, fixed windows partitioned per client IP (per /64 for IPv6),
+`QueueLimit = 0`. The hourly password budget is separate: `PasswordWorkBudget`, an endpoint filter.
 
 | Policy | Applies to | Production | Development |
 | ------ | ---------- | ---------- | ----------- |
 | `auth` | `.RequireRateLimiting(Auth)` on `/api/auth` | 10 / 60 s | 100 / 60 s |
+| password | `.SpendsPasswordWorkBudget()` on login and register | 60 / hour | 600 / hour |
 | global | `options.GlobalLimiter`, every request | 200 / 60 s | 200 / 60 s |
 
 Rejected requests get **429**, a Problem Details body, and `Retry-After` taken from the
-limiter that actually rejected them. Limits are set under `RateLimiting:Auth` and
-`RateLimiting:Global`.
+limiter that actually rejected them. Limits are set under `RateLimiting:Auth`,
+`RateLimiting:Password` and `RateLimiting:Global`.
+
+Any new endpoint that hashes a password needs `.SpendsPasswordWorkBudget()`. The filter runs after
+the limiter middleware, so a request the minute limit refuses does not use up the hour.
 
 The partition key comes from `ClientAddress.Resolve`:
 
@@ -201,6 +206,9 @@ The partition key comes from `ClientAddress.Resolve`:
   port). Anything else is discarded.
 - `appsettings.json` ships `TrustForwardedFor: false`. Behind App Service it must be `true`,
   or every caller shares one partition. Both provisioning scripts set it.
+- `ClientAddress` is the only reader of `X-Forwarded-For`. The framework's own middleware
+  (`ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`) removes the proxy's entry after reading it, so
+  `Program.cs` clears its `XForwardedFor` flag and leaves it `X-Forwarded-Proto`.
 
 Callers behind one public IP (an office, carrier NAT) share an allowance.
 
@@ -219,7 +227,7 @@ From [docs/lessons.md](../lessons.md):
 
 - **IPv6 callers were never rate limited.** The old port-stripping code kept the ephemeral
   port for bracketed IPv6 addresses, so every connection got its own partition. Moving the
-  logic into `ClientAddress` made it testable; 14 tests now cover it.
+  logic into `ClientAddress` made it testable, and `ClientAddressTests` covers it.
 - **The whole site shared one partition.** `TrustForwardedFor` shipped `false` and wasn't
   provisioned, so in Azure everyone shared 10 logins a minute.
 - **Users were signed out everywhere.** Parallel 401s each triggered a refresh, and the
