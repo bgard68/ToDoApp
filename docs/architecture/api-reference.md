@@ -95,11 +95,20 @@ ASP.NET Core's rate limiter uses fixed windows, partitioned **per client IP**:
 | Policy | Applies to | Default (`appsettings.json`) | Development |
 | ------ | ---------- | ---------------------------- | ----------- |
 | `auth` | all of `/api/auth` | **10 requests / 60 s** | 100 / 60 s |
+| password | `/api/auth/login` and `/api/auth/register`, sharing one budget | **60 attempts / hour** | 600 / hour |
 | global | every request | **200 requests / 60 s** | 200 / 60 s |
 
 A rejected request gets **`429`** with a `Retry-After` header (seconds, taken from whichever
-limiter rejected it) and a Problem Details body. Tune under `RateLimiting:Auth` and
-`RateLimiting:Global` (`PermitLimit`, `WindowSeconds`).
+limiter rejected it) and a Problem Details body. Tune under `RateLimiting:Auth`,
+`RateLimiting:Password` and `RateLimiting:Global` (`PermitLimit`, `WindowSeconds`).
+
+The password budget exists because every attempt, even for an unknown email, costs 600,000 PBKDF2
+iterations, and the minute limit alone would allow 14,400 of them a day from one address. It comes
+on top of the minute limit: a request the minute limit refuses does not use up the hour. There is
+no site-wide cap, since that would let one caller lock everyone out.
+
+IPv6 callers are counted by their **/64 network**, because one subscriber controls all the
+addresses in it.
 
 **Behind App Service, set `RateLimiting:TrustForwardedFor=true`.** App Service is a reverse
 proxy: every request reaches the app from the platform's address. With the setting off (the
@@ -107,7 +116,9 @@ shipped default), all callers share **one** partition — the whole site gets 10
 200 requests a minute between them. With it on, `ClientAddress.Resolve` uses the **last**
 `X-Forwarded-For` entry, which App Service appends itself. Earlier entries are ignored because
 the client controls them and could vary them per request to escape the limit. Both
-provisioning scripts set it. To check a live app:
+provisioning scripts set it. This is the only setting that affects how `X-Forwarded-For` is read:
+`ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` still makes the app honour `X-Forwarded-Proto`, but no
+longer touches the client address. To check a live app:
 
 ```powershell
 az webapp config appsettings list -g rg-taskboard -n taskboard-06-api -o table |

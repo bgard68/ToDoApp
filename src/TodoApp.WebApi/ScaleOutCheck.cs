@@ -5,8 +5,8 @@ namespace TodoApp.WebApi;
 /// <summary>
 /// Says so when the deployment outgrows the assumption the rate limiter is built on.
 ///
-/// Both limiters — the <c>auth</c> policy and the global backstop — keep their counters in this
-/// process's memory. That is correct while one instance serves traffic, and wrong the moment a
+/// Every limit — the <c>auth</c> policy, the hourly password budget and the global backstop — keeps
+/// its counters in this process's memory. That is correct while one instance serves traffic, and wrong the moment a
 /// second one does: each keeps its own counters and enforces the configured budget separately, so
 /// two instances allow twice the limit and four allow four times.
 ///

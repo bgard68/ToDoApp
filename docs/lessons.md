@@ -18,6 +18,7 @@ The ones that cost the most time — jump to the section for the full story:
 - **The pipeline goes green but nothing lands on Azure** → [CI/CD](#cicd-github-actions): a workflow with no deploy step, or publishing the solution instead of the project.
 - **`401 … "The signature key was not found"`** → [Local dev & auth testing](#local-dev--auth-testing): a stale/cross-instance token, or an env var overriding your user-secret.
 - **Users get signed out of every device at once** → [The real find](#the-real-find--concurrent-refresh-signed-users-out-everywhere): parallel refreshes tripping reuse detection.
+- **A rate limit stops working when a proxy setting is turned on** → [Two readers of one header](#two-readers-of-one-header--the-rate-limit-a-setting-switched-off): the framework consumed the trusted `X-Forwarded-For` entry first.
 - **Serverless Azure SQL times out on the first request** → [Database](#database-sqlite-vs-azure-sql): auto-pause cold start (errors -2 / 40613) — retry, and keep seeding off the startup path.
 - **A provisioning re-run would have created a duplicate stack** → [Provisioning scripts](#provisioning-scripts-three-defects-a-linter-cannot-see): `$RANDOM` names never converge, and an identity lookup that works for a human kills the script as a service principal. Neither is a syntax error; CI now runs the plan as the service principal.
 - **The database free tier ran dry at ~55 wakes/month** → [Database economics](#database-economics--why-prod-moved-from-azure-sql-to-neon): Azure SQL serverless bills a full hour per wake; prod now runs Postgres on Neon, and startup schema creation is opt-in so deploys stop waking the DB.
@@ -480,6 +481,18 @@ Source ports are ephemeral, so every connection from that client produced a **di
 **The second finding, from the same read:** `RateLimiting:TrustForwardedFor` shipped `false` and **neither provisioning script set it**. App Service *is* a reverse proxy, so in Azure every request arrived carrying the platform's address and all callers shared one partition — the entire app throttled at 200 requests a minute and 10 sign-ins a minute, collectively. Both `provision.sh` and `Provision.ps1` now set it, which is safe precisely because only the last hop is read.
 
 **Lesson:** the two bugs are opposites — one exempted a caller from the limiter, the other applied it to everybody at once — and both were invisible. A rate limiter has no natural failure signal: working, wide open, and capping the whole world all look identical from the outside. That makes the partition key one of the few pieces of code where *reachable by a test* is a security property, not a style preference. A local function is not free.
+
+## Two readers of one header — the rate limit a setting switched off
+
+**Symptom:** none. With `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`, 30 of 30 requests passed a limit of 10, and every `ClientAddress` test was green.
+
+**Root cause:** that setting adds ASP.NET Core's own forwarded-headers middleware ahead of the app. It reads the last `X-Forwarded-For` entry, which is the one the proxy wrote, and then **removes it from the header**. `ClientAddress` runs later and also trusts the last entry, but by then the last entry is text the caller wrote. Changing that text on each request gave the caller a new allowance each time.
+
+**Why the tests missed it:** they called `ClientAddress` directly with a header they had built. Each reader was correct alone. The bug existed only when both ran in one host.
+
+**Fix:** `Program.cs` stops the framework reading `X-Forwarded-For` and leaves it `X-Forwarded-Proto`. `ForwardedHeaderRateLimitTests` runs a real host with the setting on, off and absent.
+
+**Lesson:** a header that one component consumes must have exactly one reader. Test security settings in combination, on a running host, because a setting can change what your code receives without changing your code. The rest of that review is in the [security remediation record](development/security-remediation.md#addendum--sign-in-review-2026-12-31).
 
 ## Dev-environment & tooling gotchas
 

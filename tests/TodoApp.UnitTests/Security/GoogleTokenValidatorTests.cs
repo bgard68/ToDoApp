@@ -43,6 +43,17 @@ public class GoogleTokenValidatorTests
     }
 
     [Fact]
+    public async Task ATokenHoldingHalfACharacter_IsRejectedAsNull()
+    {
+        // A lone surrogate. Here rather than with the other malformed tokens, which are sent over
+        // HTTP, because JSON request parsing refuses it before the endpoint runs.
+        var result = await Create("client-id.apps.googleusercontent.com")
+            .ValidateAsync("\ud800.b.c", CancellationToken.None);
+
+        result.Should().BeNull();
+    }
+
+    [Fact]
     public void FromPayload_CarriesTheIdentityWeActuallyUse()
     {
         var info = GoogleTokenValidator.FromPayload(new GoogleJsonWebSignature.Payload

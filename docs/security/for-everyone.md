@@ -108,7 +108,7 @@ The **"Sign out everywhere"** button does both at once. Closing an account has t
 > says "try again in 1 minute." You barely notice. A thief guessing thousands of codes gets
 > nowhere.
 
-- **10 sign-in attempts a minute** from one home or office connection.
+- **10 sign-in attempts a minute**, and **60 an hour**, from one home or office connection.
 - **200 clicks a minute** for everything else, far more than a person ever needs.
 - Go over the limit and TaskBoard tells you how many seconds to wait, then lets you back in.
 

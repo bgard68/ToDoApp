@@ -140,6 +140,20 @@ public class ClientAddressTests
         ClientAddress.Resolve(Request(null), trustForwardedFor: true).Should().Be(ClientAddress.Unknown);
     }
 
+    [Theory]
+    [InlineData("203.0.113.7", "203.0.113.7")]
+    [InlineData("::ffff:203.0.113.7", "203.0.113.7")]
+    [InlineData("2001:db8:1:2:aaaa:bbbb:cccc:dddd", "2001:db8:1:2::/64")]
+    [InlineData("2001:db8:1:2::1", "2001:db8:1:2::/64")]
+    [InlineData("2001:db8:1:3::1", "2001:db8:1:3::/64")]
+    [InlineData("fe80::1%4", "fe80::/64")]
+    public void Limits_count_an_IPv4_caller_by_address_and_an_IPv6_caller_by_network(string remoteIp, string key)
+        => ClientAddress.PartitionKey(Request(remoteIp), trustForwardedFor: false).Should().Be(key);
+
+    [Fact]
+    public void Limits_count_callers_with_no_determinable_address_together()
+        => ClientAddress.PartitionKey(Request(null), trustForwardedFor: true).Should().Be(ClientAddress.Unknown);
+
     [Fact]
     public void A_null_context_is_a_programming_error_not_a_silent_pass()
     {

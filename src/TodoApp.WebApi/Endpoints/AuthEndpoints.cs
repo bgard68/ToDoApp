@@ -41,6 +41,7 @@ public static class AuthEndpoints
             return Results.Ok(Deliver(http, result, options.Value));
         })
         .WithName("Register")
+        .SpendsPasswordWorkBudget()
         .AllowAnonymous()
         .Produces<AuthResponse>()
         .ProducesValidationProblem()
@@ -52,6 +53,7 @@ public static class AuthEndpoints
             return Results.Ok(Deliver(http, result, options.Value));
         })
         .WithName("Login")
+        .SpendsPasswordWorkBudget()
         .AllowAnonymous()
         .Produces<AuthResponse>()
         .Produces(StatusCodes.Status401Unauthorized);
