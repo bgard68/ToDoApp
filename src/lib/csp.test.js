@@ -27,15 +27,18 @@ const swaHeaders = swaConfig.globalHeaders ?? {};
 const swaCsp = swaHeaders['Content-Security-Policy'] ?? '';
 
 function inlineScriptHash() {
-  const match = indexHtml.match(/<script>([\s\S]*?)<\/script>/);
-  expect(match, 'index.html should contain the inline theme script').not.toBeNull();
+  // Parsed the way a browser does, so no spelling of the tag can slip past this check.
+  const inline = new DOMParser()
+    .parseFromString(indexHtml, 'text/html')
+    .querySelectorAll('script:not([src])');
+  expect(inline, 'index.html should contain exactly one inline script, the theme one').toHaveLength(1);
 
   // Hash the LF form. A browser hashes the exact bytes it receives, and the deployed artifact is
   // built on Linux, so LF is the authoritative newline. A Windows working copy would otherwise
   // produce a different (and wrong) hash purely from CRLF — .gitattributes pins index.html to LF
   // so a local Docker build agrees with production, and this normalisation makes the test agree
   // regardless of how the file was checked out.
-  const script = match[1].replace(/\r\n/g, '\n');
+  const script = inline[0].textContent.replace(/\r\n/g, '\n');
   const digest = createHash('sha256').update(script, 'utf8').digest('base64');
   return `sha256-${digest}`;
 }
