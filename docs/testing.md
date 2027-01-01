@@ -6,8 +6,8 @@ Three layers of verification, all green on the Dapper build.
 
 | Layer | What | Count |
 |-------|------|-------|
-| **Unit** | Domain rules + CQRS handlers over a **real in-memory SQLite** database (through the repositories) | 36 |
-| **Integration** | The full HTTP pipeline via `WebApplicationFactory` over a file-backed SQLite database | 17 |
+| **Unit** | Domain rules + CQRS handlers over a **real in-memory SQLite** database (through the repositories) | 81 |
+| **Integration** | The full HTTP pipeline via `WebApplicationFactory` over a file-backed SQLite database | 127 |
 | **Smoke** | Every endpoint over HTTP against a running instance (`scripts/todoapp-smoketest.ps1`) | 37 checks |
 
 ## Run the automated tests
@@ -16,7 +16,8 @@ Three layers of verification, all green on the Dapper build.
 dotnet test                 # both unit + integration suites, no setup
 ```
 
-CI (`api-ci-cd.yml`) runs the **unit** project on every push/PR to `main` and gates deploys on it.
+CI (`api-ci-cd.yml`) runs both suites on every pull request into `dapper`, and its `Build & Test` check is
+required to merge. This branch has no deploy job; see [Workflows](workflows.md).
 
 ### How the harness works now
 
@@ -69,5 +70,6 @@ smoke test uses both to cover the success and reject paths of `/api/auth/google`
 The automated suites run on SQLite. The SQL Server dialect path (identity via `SCOPE_IDENTITY`, the DDL,
 `uniqueidentifier` concurrency token, unique-violation codes) was verified end-to-end against **SQL
 Server LocalDB**: schema init, demo seed, CRUD, `409` concurrency, and `409` duplicate all behaved
-correctly. To reproduce, run the app with `Database:Provider=SqlServer` and a LocalDB/SQL connection
+correctly. The full smoke test was repeated on LocalDB on 2027-01-01, after the package updates, and passed.
+To reproduce, run the app with `Database:Provider=SqlServer` and a LocalDB/SQL connection
 string, then run the smoke test against it.

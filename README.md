@@ -6,10 +6,14 @@ Architecture (Domain / Application / Infrastructure / WebApi) using CQRS (Mediat
 **Dapper** over SQLite / Azure SQL. Authentication is JWT-based with refresh-token rotation and
 **revocable tokens** for compromised accounts. The frontend is a React (Vite) single-page app.
 
-> ### 🔀 This is the `refactor/dapper` branch
+> ### 🔀 This is the `dapper` branch: a comparison, not a deployment
 > Same app as [`main`](https://github.com/bgard68/ToDoApp/tree/main), with the **persistence layer rebuilt on Dapper instead of EF
-> Core**. The domain model, API contract, auth, and frontend are unchanged — only the data layer differs.
-> Both branches deploy to the same Azure App Service on demand (see [Workflows](docs/workflows.md)).
+> Core**. The domain model and API contract are the same.
+>
+> **It does not deploy.** The live API runs `main`. No new features are added here, and Dependabot does
+> not track this branch. Its packages and security fixes were last brought up to date in January 2027
+> ([what changed](docs/development/security-remediation.md#addendum--catching-up-with-main-2027-01-01)).
+>
 > New to the swap? Start with **[Architecture](docs/architecture.md)** and the
 > **[Bugs encountered log](docs/refactor-bugs.md)**.
 
@@ -37,20 +41,18 @@ Architecture (Domain / Application / Infrastructure / WebApi) using CQRS (Mediat
   invalidates all sessions.
 - **Google sign-in**, **per-user authorization** (cross-user access returns 404), **optimistic
   concurrency** (conflicting edits surface as 409), and **testable time** (`IDateTimeProvider`).
-- **Tested** — 36 xUnit unit tests (domain + handlers over real in-memory SQLite through the
-  repositories) + 17 `WebApplicationFactory` integration tests, plus a 37-check PowerShell smoke test
+- **Tested** — 81 xUnit unit tests (domain + handlers over real in-memory SQLite through the
+  repositories) + 127 `WebApplicationFactory` integration tests, plus a 37-check PowerShell smoke test
   that hits every endpoint (including Google via a dev-only fake identity). SQL Server verified on LocalDB.
-- **Deployable** — Azure (App Service + Static Web Apps) with passwordless SQL and Key Vault, via GitHub
-  Actions (OIDC).
 
 **Tech stack (at a glance):**
 
 - **Backend:** .NET 10 · ASP.NET Core Minimal APIs · Clean Architecture + CQRS (MediatR) · FluentValidation · **Dapper** · Swagger
 - **Frontend:** React 18 · Vite 5 · custom hooks · `fetch`-based API client · Google Identity Services
-- **Data:** SQLite (dev) / Azure SQL (prod) via a config-driven provider switch, hand-written SQL
+- **Data:** SQLite / SQL Server (Azure SQL) via a config-driven provider switch, hand-written SQL
 - **Auth:** JWT · refresh-token rotation + reuse detection · security-stamp revocation · PBKDF2 · Google sign-in · Key Vault
 - **Testing:** xUnit + FluentAssertions + `WebApplicationFactory` (backend) · PowerShell smoke test
-- **Hosting & CI/CD:** Azure App Service · Azure SQL · Static Web Apps · GitHub Actions (OIDC)
+- **CI:** GitHub Actions — build, tests, package audit, CodeQL, gitleaks (no deploy job)
 
 ## Project layout
 
@@ -75,7 +77,7 @@ ASP.NET.
 
 Solid arrows are the request/data flow; the dashed arrow is **dependency inversion** — the Application
 defines the repository interfaces and Infrastructure implements them with Dapper, which is why the same
-handlers run unchanged on SQLite locally and Azure SQL in production. Full walkthrough:
+handlers run unchanged on SQLite and SQL Server. Full walkthrough:
 **[Architecture](docs/architecture.md)** and **[Infrastructure](docs/infrastructure.md)**.
 
 ## Quick start
@@ -113,10 +115,10 @@ details in the **[testing guide](docs/testing.md)**.
 
 - **[Architecture](docs/architecture.md)** — the onion/Clean-Architecture layering, dependency inversion via repositories, and what changed from the EF Core version.
 - **[Infrastructure (Dapper data layer)](docs/infrastructure.md)** — repositories, connection factory, unit of work, type handlers, schema initializer, and the dual-provider dialect differences.
-- **[Workflows & deploys](docs/workflows.md)** — the GitHub Actions workflows, the deploy gate, and how to run them — including the EF ↔ Dapper branch-choice deploy to Azure.
+- **[Workflows](docs/workflows.md)** — what runs on this branch, and why it has no deploy job.
 - **[Testing](docs/testing.md)** — the unit / integration / smoke layers, the rebuilt Dapper test harness, and the fake-Google flow.
 - **[Bugs encountered](docs/refactor-bugs.md)** — the real problems hit during the refactor and smoke test, with root cause and fix for each.
-- **[Azure deployment](docs/deployment/azure.md)** — start-to-finish Azure runbook (App Service, passwordless Azure SQL, Static Web Apps, Google sign-in, CORS, Key Vault), plus how to point `refactor/dapper` at Azure.
+- **[Azure deployment](docs/deployment/azure.md)** — start-to-finish Azure runbook (App Service, passwordless Azure SQL, Static Web Apps, Google sign-in, CORS, Key Vault) for hosting this version in an environment of your own.
 - **[API smoke test](scripts/README.md)** — the PowerShell end-to-end check and how to run it with the fake Google validator.
 
 > The EF Core version and its full deployment/architecture deep-dives (Key Vault, Google sign-in setup,

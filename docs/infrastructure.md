@@ -2,7 +2,7 @@
 
 > **← Back to the main [README](../README.md).**
 
-How persistence works on the `refactor/dapper` branch. All of this lives under
+How persistence works on the `dapper` branch. All of this lives under
 `src/TodoApp.Infrastructure/Persistence/`.
 
 ## Component map

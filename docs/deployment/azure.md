@@ -10,32 +10,22 @@ avoids the chicken-and-egg traps (the managed identity must exist before the SQL
 exist before Google/CORS; the new build must be deployed before you'd ever remove a plaintext key).
 
 For the Dapper data layer and how the schema is created on Azure SQL, see
-[Infrastructure](../infrastructure.md); for the CI/CD workflows and branch-choice deploys, see
-[Workflows](../workflows.md).
+[Infrastructure](../infrastructure.md); for what CI runs here, see [Workflows](../workflows.md).
 
 > **← Back to the main [README](../../README.md).**
 
 ---
 
-## Deploying the `refactor/dapper` branch
+## Before you start: this branch is not what runs in production
 
-This branch (Dapper) and `main` (EF Core) deploy to the **same** App Service, so whichever you deploy
-last is live. The runbook below provisions the Azure environment once; after that, either branch ships
-on demand — **nothing about the App Service configuration below changes**, because only the persistence
-layer differs.
+The live API runs `main`, and this branch has no deploy job. Use this runbook only to host the Dapper
+version in **an environment of your own**, with its own App Service and its own database.
 
-- **`main` (EF Core)** auto-deploys on every push (default pipeline behavior).
-- **`refactor/dapper` (Dapper)** deploys via **Actions → "Build and Deploy taskboard-06-api" → Run
-  workflow → select `refactor/dapper` → Run**. See
-  [Workflows → branch-choice deploy](../workflows.md#the-ef--dapper-branch-choice-deploy).
+**Do not point it at the live App Service or database.** `main` uses PostgreSQL in production, which this
+branch does not support.
 
-Both branches use the **same Azure SQL database** (the App Service's `ConnectionStrings__DefaultConnection`).
-That's safe because the Dapper schema matches EF's and the schema initializer's DDL is idempotent — it
-reuses the existing tables. To switch branches, just deploy the other one; no settings change needed.
-
-> ⚠️ This is a **production** deploy to the live App Service and real data — not a staging slot. To try
-> Dapper in isolation, point a separate App Service (or the SQLite fallback under Phase 4) at its own
-> database.
+Phase 6 sets `RateLimiting__TrustForwardedFor=true`, because without it every visitor behind App
+Service shares one sign-in limit. Leave it off anywhere a proxy does not add that header.
 
 ---
 
@@ -226,7 +216,8 @@ az webapp config appsettings set -g $RG -n $API_APP --settings \
   Jwt__Audience="TodoAppClient" \
   Database__Provider="SqlServer" \
   ConnectionStrings__DefaultConnection="$SQL_CONNECTION" \
-  KeyVault__Uri="https://$KV.vault.azure.net/"
+  KeyVault__Uri="https://$KV.vault.azure.net/" \
+  RateLimiting__TrustForwardedFor="true"
 ```
 
 ---
@@ -242,8 +233,8 @@ az webapp deploy -g $RG -n $API_APP --src-path api.zip --type zip
 az webapp config set -g $RG -n $API_APP --startup-file "dotnet TodoApp.WebApi.dll"
 ```
 
-On first startup the **schema initializer** runs the idempotent DDL to build the schema and seeds the
-demo user (see [Infrastructure → Schema management](../infrastructure.md#schema-management)). **Verify:**
+On first startup the **schema initializer** runs the idempotent DDL to build the schema. The demo user is
+seeded only if you also set `Seed__DemoUser=true` and `Seed__Password`; use those values below (see [Infrastructure → Schema management](../infrastructure.md#schema-management)). **Verify:**
 
 ```bash
 API_HOST=$(az webapp show -g $RG -n $API_APP --query defaultHostName -o tsv)
@@ -344,7 +335,7 @@ az webapp config appsettings set -g $RG -n $API_APP --settings \
 
 ## Phase 12 — Final verification checklist
 
-- [ ] **API up:** `https://$API_HOST/swagger` loads; `POST /api/auth/login` with the demo user returns a token.
+- [ ] **API up:** `https://$API_HOST/` returns `{"status":"ok"}` (Swagger is off in Production); signing in returns a token.
 - [ ] **Key Vault:** API started cleanly (`az webapp log tail`) — proves the managed identity read `Jwt--Key`.
 - [ ] **SQL:** login/board data persists across an app restart — proves passwordless SQL, not the ephemeral fallback.
 - [ ] **SPA up:** `$SWA_URL` loads, and the network calls hit the **regional** API host (not the short name).

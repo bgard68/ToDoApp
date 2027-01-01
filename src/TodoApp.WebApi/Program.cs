@@ -1,5 +1,6 @@
 using System.Threading.RateLimiting;
 using Azure.Identity;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.OpenApi.Models;
 using TodoApp.Application;
@@ -40,11 +41,12 @@ if (!string.IsNullOrWhiteSpace(keyVaultUri))
 
 const string CorsPolicy = "FrontendPolicy";
 
-// Rate limiting. The auth endpoints are anonymous and each login runs 100k PBKDF2 iterations, so
+// Rate limiting. The auth endpoints are anonymous and each login runs 600,000 PBKDF2 iterations, so
 // without a limiter they are both a credential-stuffing surface and a cheap way to saturate the
 // (Free tier, single instance) CPU — review finding H3. Limits are configurable so a deployment
 // can tune them and tests can drive them.
 var authLimit = builder.Configuration.GetSection("RateLimiting:Auth").Get<RateLimitOptions>() ?? new RateLimitOptions(10, 60);
+var passwordLimit = builder.Configuration.GetSection("RateLimiting:Password").Get<RateLimitOptions>() ?? new RateLimitOptions(60, 3600);
 var globalLimit = builder.Configuration.GetSection("RateLimiting:Global").Get<RateLimitOptions>() ?? new RateLimitOptions(200, 60);
 
 // Behind a reverse proxy every request appears to come from the proxy, which would collapse all
@@ -53,28 +55,10 @@ var globalLimit = builder.Configuration.GetSection("RateLimiting:Global").Get<Ra
 // where such a proxy actually exists, otherwise a client can forge the header to dodge the limit.
 var trustForwardedFor = builder.Configuration.GetValue<bool>("RateLimiting:TrustForwardedFor");
 
-string ClientKey(HttpContext http)
-{
-    if (trustForwardedFor &&
-        http.Request.Headers.TryGetValue("X-Forwarded-For", out var forwarded) &&
-        forwarded.Count > 0)
-    {
-        var hops = forwarded.ToString().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (hops.Length > 0)
-        {
-            // Strip the :port Azure includes, and drop any IPv6 brackets.
-            var last = hops[^1];
-            var colon = last.LastIndexOf(':');
-            if (colon > 0 && last.IndexOf(':') == colon)
-            {
-                last = last[..colon];
-            }
-            return last.Trim('[', ']');
-        }
-    }
-
-    return http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-}
+// The rules for reading that header live in ClientAddress, where tests can reach them. The
+// hand-rolled version that used to sit here left the :port attached for IPv6 callers, which gave
+// each connection its own partition and so no limit at all.
+string ClientKey(HttpContext http) => ClientAddress.PartitionKey(http, trustForwardedFor);
 
 builder.Services.AddRateLimiter(options =>
 {
@@ -99,14 +83,26 @@ builder.Services.AddRateLimiter(options =>
 
     options.OnRejected = async (context, cancellationToken) =>
     {
-        context.HttpContext.Response.Headers.RetryAfter =
-            ((int)TimeSpan.FromSeconds(authLimit.WindowSeconds).TotalSeconds).ToString();
-        context.HttpContext.Response.ContentType = "application/problem+json";
-        await context.HttpContext.Response.WriteAsync(
-            """{"title":"Too many requests.","status":429,"detail":"Rate limit exceeded. Try again shortly."}""",
-            cancellationToken);
+        // Ask the limiter that rejected: the global backstop has its own window, and quoting the
+        // auth one would tell a well-behaved client to retry while it is still blocked.
+        var retryAfter = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var metadata)
+            ? metadata
+            : TimeSpan.FromSeconds(authLimit.WindowSeconds);
+        await RateLimitRejection.WriteAsync(context.HttpContext, retryAfter, cancellationToken);
     };
 });
+
+// The long-window cap on password hashing, applied to the endpoints that hash (see AuthEndpoints).
+builder.Services.AddSingleton(new PasswordWorkBudget(passwordLimit, trustForwardedFor, TimeProvider.System));
+
+// X-Forwarded-For has exactly one reader: ClientAddress. ASPNETCORE_FORWARDEDHEADERS_ENABLED=true
+// adds the framework's own middleware ahead of everything here, and that middleware REMOVES the
+// entry the proxy appended once it has read it. The last entry left is then text the caller wrote,
+// so varying it bought a fresh rate-limit partition per request. Only that one flag is cleared;
+// X-Forwarded-Proto handling stays as the framework set it up. PostConfigure, so this runs after
+// the framework's own setup whatever the registration order.
+builder.Services.PostConfigure<ForwardedHeadersOptions>(options =>
+    options.ForwardedHeaders &= ~ForwardedHeaders.XForwardedFor);
 
 var allowedOrigins = builder.Configuration
     .GetSection("Cors:AllowedOrigins")
@@ -232,6 +228,12 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
+// Once at startup: the throttling budgets are per-instance, so a tier able to run several of them
+// silently multiplies every limit, with no symptom.
+ScaleOutCheck.Inspect(
+    Environment.GetEnvironmentVariable("WEBSITE_SKU"),
+    warning => app.Services.GetRequiredService<ILogger<Program>>().LogWarning("{Message}", warning));
+
 app.UseExceptionHandler();
 
 // Baseline response headers on everything, including error responses (review finding H2).
@@ -269,7 +271,9 @@ if (app.Environment.IsDevelopment())
 }
 else
 {
-    app.MapGet("/", () => Results.Ok(new { status = "ok" }))
+    // GET *and* HEAD: uptime monitors and platform probes default to HEAD, and a health
+    // endpoint that answers 405 to the probe watching it cannot report bad news.
+    app.MapMethods("/", new[] { "GET", "HEAD" }, () => Results.Ok(new { status = "ok" }))
        .ExcludeFromDescription();
 }
 

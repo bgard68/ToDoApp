@@ -3,8 +3,9 @@
 > **This is the `dapper` branch.** Everything below was applied here independently of `main` —
 > the branches are maintained in parallel and `dapper` is not merged into `main`.
 >
-> The Azure resources are shared (both branches deploy to `taskboard-06-api`), so the H1 demo
-> settings and the M2/M3/L6 data-tier fixes hold whichever branch is deployed there.
+> Only `main` deploys. This branch has never run in Azure, so the Azure items below describe the
+> environment `main` uses. The branch is frozen for features; the latest catch-up is the
+> [January 2027 addendum](#addendum--catching-up-with-main-2027-01-01).
 
 Findings from the Senior DevSecOps review of `main`, `dapper` and `frontend`, what was changed,
 and what now stops each one coming back.
@@ -671,3 +672,30 @@ gets the same wall of misleading errors.
 HEALTHCHECK (item 6): **three separate false-success reports in one piece of work.** The pattern is
 always checking the wrong thing's exit status. Re-run with an explicit `echo "exit code: $?"` after
 the command itself, not after a pipeline.
+
+---
+
+# Addendum — catching up with main, 2027-01-01
+
+This branch had last been changed in October 2026 and was missing fixes made on `main` since the fork.
+It does not deploy, so none of these gaps reached the live site.
+
+| Gap | Effect | Fix here |
+|---|---|---|
+| Unreadable Google tokens | A malformed token from an anonymous caller became a logged 500 | `GoogleTokenValidator` checks that the token can be read first and answers 401 |
+| Password work was limited per minute only | One address could still cause 14,400 password hashes a day | `PasswordWorkBudget`: 60 register and login attempts an hour per caller |
+| IPv6 callers behind a proxy | The port stayed in the key, so every connection got a new limit | `ClientAddress` parses the address and counts IPv6 by /64 |
+| The framework could consume `X-Forwarded-For` first | The caller's own text became the key | That flag is cleared, leaving one reader |
+| Wrong `Retry-After` from the global limit | Clients could be told the wrong time to wait | The limiter that refused supplies the delay |
+| Any SQLite constraint failure counted as a duplicate | A broken reference was reported as "already exists" | Only the unique and primary-key codes count |
+| `HEAD /` answered 405 outside Development | An uptime monitor would see the app as down | The root answers GET and HEAD |
+| Scaling out multiplied every limit silently | No symptom | `ScaleOutCheck` logs a warning at startup |
+
+Packages were updated as well. `Microsoft.Data.SqlClient` stays on 6.1.x; moving to a new major version is
+a separate decision.
+
+**Tested:** 81 unit and 127 integration tests, and the smoke test on both SQLite and SQL Server LocalDB. No
+package had a known vulnerability on that date.
+
+**How to prevent it:** nothing watches this branch automatically. When `main` gets a security fix outside the
+data layer, check whether the same code exists here.
