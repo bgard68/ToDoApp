@@ -38,6 +38,9 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
         new("RateLimiting:Auth:PermitLimit", "10000"),
         new("RateLimiting:Global:PermitLimit", "10000"),
         new("Seed:DemoUser", "false"),
+        // Set here, not inherited from appsettings.Development.json, so a factory hosting Production
+        // never calls the real Have I Been Pwned service.
+        new("PasswordBreachCheck:Enabled", "false"),
     ];
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)

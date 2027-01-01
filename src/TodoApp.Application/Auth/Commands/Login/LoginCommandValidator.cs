@@ -12,7 +12,7 @@ public class LoginCommandValidator : AbstractValidator<LoginCommand>
 
         // Bound the password before it reaches PBKDF2. Without a cap, a single request can hand
         // the hasher a multi-megabyte string and burn CPU proportional to its length on every one
-        // of the 100k iterations — a cheap denial of service (review finding H3).
+        // of the 600,000 iterations — a cheap denial of service (review finding H3).
         RuleFor(x => x.Password)
             .NotEmpty().WithMessage("Password is required.")
             .MaximumLength(PasswordPolicy.MaxLength)

@@ -2,7 +2,7 @@
 
 > **← Back to the main [README](../README.md).**
 
-> This is the **`refactor/dapper`** branch: the same Clean-Architecture Todo app as `main`, with the
+> This is the **`dapper`** branch: the same Clean-Architecture Todo app as `main`, with the
 > persistence layer rebuilt on **Dapper** instead of EF Core. Everything outside the data layer —
 > the domain model, the API contract, auth, and the React frontend — is unchanged. For *why* and
 > *how* the swap was done, see the [infrastructure guide](infrastructure.md); for the issues hit
@@ -48,7 +48,7 @@ interfaces) and lets the **same handlers run unchanged on SQLite locally and Azu
 
 ### What changed from the EF Core version (`main`)
 
-| Concern | EF Core (`main`) | Dapper (`refactor/dapper`) |
+| Concern | EF Core (`main`) | Dapper (`dapper`) |
 |---------|------------------|-----------------------------|
 | Query surface | `IApplicationDbContext` exposing `DbSet<T>` + LINQ | Five focused repository interfaces |
 | Unit of work | `SaveChanges()` change tracking | Explicit `IUnitOfWork` transaction around multi-write flows |
@@ -61,5 +61,5 @@ See the [infrastructure guide](infrastructure.md) for the full details of each.
 ## Related docs
 
 - [Infrastructure & the Dapper data layer](infrastructure.md)
-- [Testing](testing.md) · [Workflows & deploys](workflows.md) · [Bugs encountered](refactor-bugs.md)
+- [Testing](testing.md) · [Workflows](workflows.md) · [Bugs encountered](refactor-bugs.md)
 - [Azure deployment](deployment/azure.md)
