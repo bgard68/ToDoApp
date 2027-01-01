@@ -375,3 +375,35 @@ with empty `localStorage` restores the session.
 
 **Lesson, and it is the same one three other bugs in this work taught:** reasoning from code is not
 verification. Test against the thing that actually runs.
+
+---
+
+## Package review, 2026-12-31: three high-severity npm findings
+
+**Who checked:** AI review agents reviewed the API on `main`. The lead reviewer, also an AI agent,
+then ran `npm audit` on this branch.
+
+**How it was attacked:** it was not. This was a check of package versions, not an attack on the site.
+
+**What was found:** `npm audit` reported three high-severity entries: `ws`, `parse5`, and `jsdom`
+because it depends on `parse5`. The advisories describe denial of service. The packages come in
+through the test tools.
+
+**Why GitHub did not show it:** its Dependabot alerts cover the default branch, and this app lives on
+`frontend`.
+
+**How it was fixed:** `npm audit fix` updated `ws`, and `jsdom` went from 25 to 27.0.1.
+`npm audit` now reports 0.
+
+**What did not work:** `npm audit` suggested `jsdom` 31.3.0. Two `ColorPicker` tests fail on it, "picks
+a hue and saturation from a press on the wheel" and "tracks a drag across the wheel and stops on
+release", with `No active pointer with the given id (0) is found`. The tests were left as they are and
+the older patched version was used.
+
+**How it was checked:** all 287 tests, the build and the dependency rules pass.
+
+**How to prevent it:** the workflow already runs `npm audit --audit-level=high`, but only when the
+workflow itself runs. Run `npm audit` on this branch from time to time as well, because a new advisory
+can appear when no code has changed.
+
+**What remains:** moving to `jsdom` 31 needs those two tests looked at first.
