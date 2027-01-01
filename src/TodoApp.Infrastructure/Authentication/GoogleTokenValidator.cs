@@ -24,6 +24,7 @@ public class GoogleTokenValidator : IGoogleTokenValidator
     private readonly GoogleAuthSettings _settings;
     private readonly IHttpClientFactory? _httpClientFactory;
 
+    /// <summary>Creates a validator for the configured Google client ID.</summary>
     /// <param name="options">Google sign-in settings.</param>
     /// <param name="httpClientFactory">
     /// What downloads Google's signing keys. Nothing registers one, so the library uses its own;

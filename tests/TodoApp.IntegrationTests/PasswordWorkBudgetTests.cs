@@ -173,15 +173,15 @@ public class PasswordWorkBudgetTests
     }
 
     /// <summary>Blank credentials by default: refused by validation, so nothing is really hashed.</summary>
-    private static Task<HttpResponseMessage> PostAsync(
+    private static async Task<HttpResponseMessage> PostAsync(
         HttpClient client, string endpoint, string email = "", string password = "", string caller = Caller)
     {
-        var request = new HttpRequestMessage(HttpMethod.Post, $"/api/auth/{endpoint}")
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/auth/{endpoint}")
         {
             Content = JsonContent.Create(new { email, password })
         };
         request.Headers.Add("X-Forwarded-For", caller);
-        return client.SendAsync(request);
+        return await client.SendAsync(request);
     }
 
     private sealed class BudgetFactory(int perMinute = 10000) : CustomWebApplicationFactory
