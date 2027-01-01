@@ -348,8 +348,7 @@ packages: `ws`, and `parse5` through `jsdom`. GitHub's alerts showed none of the
 alerts cover the default branch and the web packages live on `frontend`.
 
 **Fix:** update `ws`, and move `jsdom` to 27.0.1. `jsdom` 31.3.0 was tried and rejected because two
-ColorPicker pointer tests fail on it. The fix belongs to the `frontend` branch and was not yet
-published there when this was written.
+ColorPicker pointer tests fail on it. The fix was merged into the `frontend` branch in #294.
 
 **Prevention:** an empty alerts page says nothing about `frontend`. The deploy workflow there
 runs `npm audit`, but only on a push or pull request, so an advisory published in between goes unseen.
