@@ -45,7 +45,7 @@ it's here. For the at-a-glance summary, see the [README](../../README.md).
 - **PBKDF2 password hashing** (`Rfc2898DeriveBytes`, 600k iterations, fixed-time comparison) — older
   hashes are upgraded on next login. Registration rejects breached passwords (HIBP k-anonymity).
 - **Rate limiting** (ASP.NET Core `AddRateLimiter`) — 10 auth requests and 200 total requests per
-  minute per client IP; `429` + `Retry-After` when exceeded. Behind App Service it partitions on the
+  minute per client IP, plus 60 password attempts an hour; `429` + `Retry-After` when exceeded. Behind App Service it partitions on the
   last `X-Forwarded-For` hop ([details](api-reference.md#rate-limiting)).
 - **Google Sign-In** (`Google.Apis.Auth`) — validates Google ID tokens and links/creates a local user.
 - **Azure Key Vault** (`Azure.Identity` / `ManagedIdentityCredential`) — holds the JWT signing key in

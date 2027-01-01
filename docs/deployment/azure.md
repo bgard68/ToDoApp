@@ -420,6 +420,7 @@ az webapp config appsettings set -g $RG -n $API_APP --settings \
 | DB provider | (unset → SQLite) | App setting `Database__Provider=Postgres` (Neon) or `SqlServer` (Azure SQL) |
 | DB connection | user-secret / default SQLite | Neon: Key Vault secret `ConnectionStrings--DefaultConnection`. Azure SQL: app setting `ConnectionStrings__DefaultConnection` (passwordless: `Authentication=Active Directory Default`) |
 | Rate-limit client IP | (unset → connection address) | App setting `RateLimiting__TrustForwardedFor=true` |
+| Password attempts per client per hour | 600 (Development) | 60 by default; `RateLimiting__Password__PermitLimit` / `RateLimiting__Password__WindowSeconds` to change |
 | Create schema on startup | `true` (Development) | `Database__InitializeOnStartup` — `true` for the first boot only, then `false` |
 | Demo account | seeded (Development) | `Seed__DemoUser=true` + `Seed__Password` — off by default |
 | Allowed CORS origins | n/a (dev proxy) | App setting `Cors__AllowedOrigins__0` = SPA URL |

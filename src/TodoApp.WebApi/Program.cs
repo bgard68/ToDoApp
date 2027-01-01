@@ -1,6 +1,6 @@
-using System.Globalization;
 using System.Threading.RateLimiting;
 using Azure.Identity;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.OpenApi.Models;
 using TodoApp.Application;
@@ -40,11 +40,12 @@ if (!string.IsNullOrWhiteSpace(keyVaultUri))
 
 const string CorsPolicy = "FrontendPolicy";
 
-// Rate limiting. The auth endpoints are anonymous and each login runs 100k PBKDF2 iterations, so
+// Rate limiting. The auth endpoints are anonymous and each login runs 600,000 PBKDF2 iterations, so
 // without a limiter they are both a credential-stuffing surface and a cheap way to saturate the
 // (Free tier, single instance) CPU — review finding H3. Limits are configurable so a deployment
 // can tune them and tests can drive them.
 var authLimit = builder.Configuration.GetSection("RateLimiting:Auth").Get<RateLimitOptions>() ?? new RateLimitOptions(10, 60);
+var passwordLimit = builder.Configuration.GetSection("RateLimiting:Password").Get<RateLimitOptions>() ?? new RateLimitOptions(60, 3600);
 var globalLimit = builder.Configuration.GetSection("RateLimiting:Global").Get<RateLimitOptions>() ?? new RateLimitOptions(200, 60);
 
 // Behind a reverse proxy every request appears to come from the proxy, which would collapse all
@@ -56,7 +57,7 @@ var trustForwardedFor = builder.Configuration.GetValue<bool>("RateLimiting:Trust
 // The rules for reading that header live in ClientAddress, where tests can reach them. As a local
 // function here nothing could exercise it, and the hand-rolled colon arithmetic that used to sit in
 // this spot left the :port attached for IPv6 callers — one partition per connection, no limit.
-string ClientKey(HttpContext http) => ClientAddress.Resolve(http, trustForwardedFor);
+string ClientKey(HttpContext http) => ClientAddress.PartitionKey(http, trustForwardedFor);
 
 builder.Services.AddRateLimiter(options =>
 {
@@ -88,14 +89,21 @@ builder.Services.AddRateLimiter(options =>
         var retryAfter = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var metadata)
             ? metadata
             : TimeSpan.FromSeconds(authLimit.WindowSeconds);
-        context.HttpContext.Response.Headers.RetryAfter =
-            ((int)retryAfter.TotalSeconds).ToString(CultureInfo.InvariantCulture);
-        context.HttpContext.Response.ContentType = "application/problem+json";
-        await context.HttpContext.Response.WriteAsync(
-            """{"title":"Too many requests.","status":429,"detail":"Rate limit exceeded. Try again shortly."}""",
-            cancellationToken);
+        await RateLimitRejection.WriteAsync(context.HttpContext, retryAfter, cancellationToken);
     };
 });
+
+// The long-window cap on password hashing, applied to the endpoints that hash (see AuthEndpoints).
+builder.Services.AddSingleton(new PasswordWorkBudget(passwordLimit, trustForwardedFor, TimeProvider.System));
+
+// X-Forwarded-For has exactly one reader: ClientAddress. ASPNETCORE_FORWARDEDHEADERS_ENABLED=true
+// adds the framework's own middleware ahead of everything here, and that middleware REMOVES the
+// entry the proxy appended once it has read it. The last entry left is then text the caller wrote,
+// so varying it bought a fresh rate-limit partition per request. Only that one flag is cleared;
+// X-Forwarded-Proto handling stays as the framework set it up. PostConfigure, so this runs after
+// the framework's own setup whatever the registration order.
+builder.Services.PostConfigure<ForwardedHeadersOptions>(options =>
+    options.ForwardedHeaders &= ~ForwardedHeaders.XForwardedFor);
 
 var allowedOrigins = builder.Configuration
     .GetSection("Cors:AllowedOrigins")

@@ -128,7 +128,7 @@ board, which triggers the same categories load from step 4 onward. That's why yo
 | ---- | -------- | ------- |
 | Login request | `App.jsx`, `lib/apiClient.js` (`AuthApi.login`, `publicPost`, `setSession`) | `Endpoints/AuthEndpoints.cs`, `Auth/Commands/Login/LoginCommandHandler.cs` |
 | Refresh cookie + CSRF header | `lib/apiClient.js` (`refreshSession`, `credentials: 'include'`) | `Authentication/RefreshTokenCookie.cs`, `Auth/Commands/RefreshToken/RefreshTokenCommandHandler.cs` |
-| Rate limiting | — | `Program.cs` (`AddRateLimiter`), `ClientAddress.cs` |
+| Rate limiting | — | `Program.cs` (`AddRateLimiter`), `PasswordWorkBudget.cs`, `ClientAddress.cs` |
 | Token validation | — | `Authentication/AuthenticationSetup.cs` (`OnTokenValidated`), `Infrastructure/Authentication/CurrentUserService.cs` |
 | Categories load | `hooks/useCategories.js`, `lib/apiClient.js` (`CategoryApi.list`, `request`) | `Endpoints/CategoryEndpoints.cs`, `Categories/Queries/GetCategories/GetCategoriesQueryHandler.cs` |
 

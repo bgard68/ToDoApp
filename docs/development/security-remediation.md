@@ -132,8 +132,15 @@ length, so one request could drive 100k PBKDF2 iterations over a multi-megabyte 
   They previously were not, and an IPv6 client escaped the limiter entirely — see
   [`docs/lessons.md`](../lessons.md). Entries are normalised through `IPAddress`/`IPEndPoint`,
   which drops the ephemeral `:port` App Service appends; keeping it would partition per connection
-  rather than per caller.
-- **The counters are per-instance.** Both limiters keep state in the serving process's memory,
+  rather than per caller. IPv6 callers are counted by /64, since one subscriber holds a whole /64.
+- `ClientAddress` is the **only** reader of `X-Forwarded-For`. With
+  `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` the framework's middleware used to read the proxy's
+  entry first and remove it, leaving the caller's own text as the last entry and so no limit at
+  all. `Program.cs` clears that one flag; `X-Forwarded-Proto` is unaffected.
+- An hourly budget for password hashing, `RateLimiting:Password` (default **60 / 3600s per
+  client**), covers login and register on top of the minute limit, which alone allows 14,400
+  attempts a day from one address.
+- **The counters are per-instance.** All the limiters keep state in the serving process's memory,
   which is exactly right on the **F1 tier** (one instance, one counter table) and wrong the moment
   a second instance exists: each enforces the configured budget separately, so two instances allow
   twice the limit. Nothing errors and nothing is logged — the configured numbers simply stop being
@@ -154,6 +161,9 @@ length, so one request could drive 100k PBKDF2 iterations over a multi-megabyte 
 - `SecurityHardeningTests.A_throttled_response_tells_the_client_when_to_retry` — `Retry-After`.
 - `SecurityHardeningTests.An_oversized_password_is_rejected_as_a_validation_error` — 400, not a
   hashing stall.
+- `ForwardedHeaderRateLimitTests` — forged `X-Forwarded-For` through a running host, with the
+  framework's switch on, off and absent.
+- `PasswordWorkBudgetTests` — the hourly budget, its `Retry-After`, and that it is per caller.
 
 ---
 
@@ -716,3 +726,109 @@ gets the same wall of misleading errors.
 HEALTHCHECK (item 6): **three separate false-success reports in one piece of work.** The pattern is
 always checking the wrong thing's exit status. Re-run with an explicit `echo "exit code: $?"` after
 the command itself, not after a pipeline.
+
+---
+
+# Addendum — sign-in review, 2026-12-31
+
+Three problems on the anonymous sign-in endpoints: malformed Google tokens, a rate limit that a
+forged header could bypass, and password hashing with no long-term cap. The settings themselves are
+described in the [API reference](../architecture/api-reference.md#rate-limiting).
+
+## Who checked, and how
+
+AI review agents worked separately, and the lead reviewer then reproduced each finding:
+
+| Reviewer | Method |
+| -------- | ------ |
+| Red team / application security | Read the source looking for ways to abuse it |
+| QA/QC | Ran the existing tests, then sent hostile input |
+| DevSecOps | Checked hosting, security alerts and packages |
+| Rules reviewer | Checked the finished change against the owner's standing rules |
+
+Everything ran locally, with the app in Release on a developer PC. Nothing was sent to the live
+site, so the timings below are not Azure timings.
+
+## What was found
+
+### 1. Malformed Google tokens became logged 500s
+
+**Attack:** 17 malformed token shapes, sent to the real validator.
+
+**Result:** 12 escaped as unhandled exceptions. Each gave the caller a 500 and wrote a full stack
+trace to the log. At about 1 ms of CPU each, or about 14 seconds a day at 10 a minute, this is a
+correctness and log-noise bug more than a CPU one.
+
+**Bug:** `GoogleTokenValidator` caught only `InvalidJwtException`, but the Google library also lets
+its own base64, JSON and date errors escape. The sign-in handler tests use a fake validator, and the
+real validator's tests only tried tokens with one or two parts, which the library refuses properly.
+
+**Fix:** the validator refuses tokens over 10,000 characters, then checks that the token can be
+parsed before calling the library. Only parse errors count as a bad token. Failing to download
+Google's keys is still a 500, because that is a fault and not the caller's doing.
+
+**Proof:** `GoogleSignInRejectionTests`, and
+`GoogleTokenValidatorTests.ATokenHoldingHalfACharacter_IsRejectedAsNull`.
+
+### 2. A forged `X-Forwarded-For` bypassed every rate limit
+
+**Attack:** requests with a different made-up address each time in front of the proxy's entry, with
+`RateLimiting:TrustForwardedFor=true` and `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`.
+
+**Result:** 30 of 30 passed a limit of 10. With the second setting off, the limit held.
+
+**Bug:** two readers of one header. The framework's ran first and removed the proxy's entry, so
+`ClientAddress` read the caller's text instead. The full story is in
+[lessons learned](../lessons.md#two-readers-of-one-header--the-rate-limit-a-setting-switched-off).
+
+**Fix:** `ClientAddress` is now the only reader. IPv6 callers are also counted by /64 network, so one
+subscriber cannot rotate through its own addresses.
+
+**Proof:** `ForwardedHeaderRateLimitTests` and the `Limits_count_*` tests in `ClientAddressTests`.
+Repeating the attack gave 9 served and 21 refused, with the framework setting on or off. The tenth
+place in the window went to the start-up probe.
+
+### 3. Password hashing had no long-term cap
+
+**Attack:** failed logins, including for emails that do not exist.
+
+**Result:** about 97 ms of CPU each. The limit of 10 a minute still allows 14,400 a day from one
+address. That is about 23 CPU-minutes out of a 60-minute daily allowance, and more on slower hosting.
+
+**Bug:** the only limit on sign-in was per minute, and nothing added up the cost over a day.
+
+**Fix:** login and register share a budget of 60 attempts an hour per caller, on top of the minute
+limit (`PasswordWorkBudget`). There is no site-wide cap, because one caller could then lock everyone
+out.
+
+**Proof:** `PasswordWorkBudgetTests`.
+
+### 4. Development packages on the `frontend` branch
+
+`npm audit` found 3 high-severity vulnerabilities in development-only packages that GitHub's alerts
+did not show. See the [dependency audit](dependency-audit.md#7-worked-example--advisories-the-alerts-did-not-show-december-2026).
+
+## How the fixes were proven
+
+The new tests run against a real host, and the Google ones use the real validator with only the key
+download replaced. With the fixes removed in a scratch copy, 32 of the new test cases failed. Breaking
+individual behaviours, such as counting per caller, made their tests fail too. With the fixes in
+place the full suite passed: 251 unit and 174 integration tests, none skipped.
+
+## How to prevent a repeat
+
+- Send hostile input through the real component. A fake shows only what its author expected.
+- When a library parses untrusted input, test what it throws, not just what it documents.
+- Test rate limits on a running host, with each proxy setting on, off and absent.
+- Give any endpoint that hashes a password `.SpendsPasswordWorkBudget()`.
+  `The_handlers_that_hash_are_the_ones_behind_budgeted_endpoints` fails when a new handler hashes.
+- Work out what a limit allows over a day, not only over a minute.
+
+## What remains
+
+- Callers behind one public address share the 60 attempts an hour.
+- Counters are in memory. A restart clears them, and each extra instance has its own.
+- An attack from many addresses at once is not capped.
+- `RateLimiting:TrustForwardedFor` must be `true` behind a proxy, or all callers share one limit.
+- CodeQL had not run on this change when this was written.
+- The `dapper` branch, which was never deployed, was not checked or changed.

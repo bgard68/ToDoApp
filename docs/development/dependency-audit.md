@@ -341,6 +341,20 @@ how you get `NU1004` in CI — see [§5](#nu1004--one-bump-several-lock-files).
   curl -sL https://api.nuget.org/v3-flatcontainer/microsoft.data.sqlclient/6.1.7/microsoft.data.sqlclient.nuspec | grep -i pkcs
   ```
 
+## 7. Worked example — advisories the alerts did not show (December 2026)
+
+`npm audit` on the `frontend` branch reported 3 high-severity vulnerabilities in development-only
+packages: `ws`, and `parse5` through `jsdom`. GitHub's alerts showed none of them, because those
+alerts cover the default branch and the web packages live on `frontend`.
+
+**Fix:** update `ws`, and move `jsdom` to 27.0.1. `jsdom` 31.3.0 was tried and rejected because two
+ColorPicker pointer tests fail on it. The fix belongs to the `frontend` branch and was not yet
+published there when this was written.
+
+**Prevention:** an empty alerts page says nothing about `frontend`. The deploy workflow there
+runs `npm audit`, but only on a push or pull request, so an advisory published in between goes unseen.
+Run `npm audit` on that branch regularly as well.
+
 ---
 
 _See also: [Testing guide](testing.md) · [CI/CD pipeline testing](../deployment/pipeline.md) ·

@@ -319,6 +319,7 @@ foreach (var t in activeTokens) t.<span class="k">Revoke</span>("All sessions re
     <thead><tr><th>Policy</th><th>Scope</th><th>Prod</th><th>Dev</th></tr></thead>
     <tbody>
       <tr><td><code>auth</code></td><td><code>.RequireRateLimiting(Auth)</code> on <code>/api/auth</code></td><td>10 / 60 s</td><td>100 / 60 s</td></tr>
+      <tr><td>password</td><td><code>.SpendsPasswordWorkBudget()</code> on login and register</td><td>60 / hour</td><td>600 / hour</td></tr>
       <tr><td>global</td><td><code>options.GlobalLimiter</code>, every request</td><td>200 / 60 s</td><td>200 / 60 s</td></tr>
     </tbody>
   </table></div>
